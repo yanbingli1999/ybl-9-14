@@ -9,6 +9,7 @@ import Warehouse from './components/warehouse/Warehouse';
 import Ledger from './components/ledger/Ledger';
 import EventModal from './components/transport/EventModal';
 import SettlementModal from './components/settlement/SettlementModal';
+import DisputeModal from './components/dispute/DisputeModal';
 import { useGameStore } from './store/useGameStore';
 import { Loader2 } from 'lucide-react';
 
@@ -21,7 +22,9 @@ export default function App() {
     showEvent, 
     currentEvent, 
     showSettlement, 
-    currentSettlement 
+    currentSettlement,
+    showDispute,
+    currentDispute
   } = useGameStore();
   
   const [isInitialized, setIsInitialized] = useState(false);
@@ -68,6 +71,13 @@ export default function App() {
         {showEvent && currentEvent && (
           <EventModal 
             event={currentEvent} 
+            onClose={() => {}} 
+          />
+        )}
+
+        {showDispute && currentDispute && (
+          <DisputeModal 
+            dispute={currentDispute} 
             onClose={() => {}} 
           />
         )}

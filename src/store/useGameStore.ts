@@ -14,6 +14,10 @@ import type {
   Weather,
   GameEvent,
   ReputationGrade,
+  DisputeData,
+  DisputeChoice,
+  ClientRelation,
+  DisputeResolution,
 } from '../../shared/types';
 import { api } from '../services/api';
 import {
@@ -26,6 +30,10 @@ import {
   getCurrentDate,
   calculateWarehouseUsedSpace,
   calculateTotalGameHours,
+  generateDispute,
+  calculateDisputeChoiceEffect,
+  updateClientRelations,
+  getClientRelation,
 } from '../utils/gameLogic';
 import {
   calculateReputationGrade,
@@ -49,6 +57,8 @@ interface GameState {
   warehouse: Warehouse;
   ledger: LedgerEntry[];
   currentWeather: Weather | null;
+  clientRelations: ClientRelation[];
+  disputeResolutions: DisputeResolution[];
   
   cities: City[];
   routes: Route[];
@@ -66,6 +76,8 @@ interface GameState {
   showEvent: boolean;
   currentTripId: string | null;
   pendingEvents: GameEvent[];
+  currentDispute: DisputeData | null;
+  showDispute: boolean;
   
   isLoading: boolean;
   isDispatching: boolean;
@@ -89,6 +101,9 @@ interface GameState {
   completeTrip: (tripId: string) => void;
   closeSettlement: () => void;
   
+  handleDisputeChoice: (choice: DisputeChoice) => void;
+  closeDispute: () => void;
+  
   upgradeWarehouse: () => boolean;
   advanceTimeOfDay: () => void;
   
@@ -108,6 +123,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   warehouse: createInitialSaveGame().warehouse,
   ledger: [],
   currentWeather: null,
+  clientRelations: [],
+  disputeResolutions: [],
   
   cities: [],
   routes: [],
@@ -125,6 +142,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   showEvent: false,
   currentTripId: null,
   pendingEvents: [],
+  currentDispute: null,
+  showDispute: false,
   
   isLoading: false,
   isDispatching: false,
@@ -175,6 +194,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           currentWeather: saveData.currentWeatherId 
             ? get().weatherList.find(w => w.id === saveData.currentWeatherId) || null
             : null,
+          clientRelations: saveData.clientRelations || [],
+          disputeResolutions: saveData.disputeResolutions || [],
         });
       } else {
         get().newGame();
@@ -197,6 +218,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       warehouse: state.warehouse,
       ledger: state.ledger,
       currentWeatherId: state.currentWeather?.id || 'sunny',
+      clientRelations: state.clientRelations,
+      disputeResolutions: state.disputeResolutions,
       savedAt: Date.now(),
     };
     
@@ -220,6 +243,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       warehouse: initial.warehouse,
       ledger: [],
       currentWeather: weather,
+      clientRelations: initial.clientRelations,
+      disputeResolutions: initial.disputeResolutions,
       selectedCommissions: [],
       selectedVehicle: null,
       selectedRoute: null,
@@ -229,6 +254,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       showEvent: false,
       currentTripId: null,
       pendingEvents: [],
+      currentDispute: null,
+      showDispute: false,
     });
     
     get().generateDailyCommissions();
@@ -240,7 +267,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       state.goodsList,
       state.cities,
       state.player.reputationGrade,
-      6
+      6,
+      state.clientRelations
     );
     
     const existingIds = state.commissions.filter(c => !c.isAccepted).map(c => c.id);
@@ -597,12 +625,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     ).map(e => ({ ...e, id: generateId(), createdAt: Date.now() }));
     
     const arrivalGameHours = calculateTotalGameHours(state.player.currentDay, state.player.timeOfDay);
+    
+    const dispute = generateDispute(
+      tripId,
+      settlement,
+      commissions,
+      state.clientRelations
+    );
+    
     const updatedCommissions = state.commissions.map(c => {
       if (trip.commissionIds.includes(c.id)) {
+        const hasDispute = dispute?.items.some(item => item.commissionId === c.id);
         return {
           ...c,
           isCompleted: true,
           completedAt: Date.now(),
+          disputeStatus: hasDispute ? 'pending' as const : 'none' as const,
         };
       }
       return c;
@@ -646,9 +684,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       ledger: [...state.ledger, ...ledgerEntries],
       warehouse: { ...state.warehouse, usedSpace },
       currentSettlement: settlement,
-      showSettlement: true,
+      showSettlement: !dispute,
       currentTripId: null,
       pendingEvents: [],
+      currentDispute: dispute,
+      showDispute: !!dispute,
     });
     
     api.ledger.postBatch(ledgerEntries);
@@ -657,6 +697,92 @@ export const useGameStore = create<GameState>((set, get) => ({
   
   closeSettlement: () => {
     set({ showSettlement: false, currentSettlement: null });
+  },
+  
+  handleDisputeChoice: (choice: DisputeChoice) => {
+    const state = get();
+    const dispute = state.currentDispute;
+    if (!dispute) return;
+
+    const firstClientName = dispute.items[0]?.clientName || '';
+    const clientRelation = getClientRelation(state.clientRelations, firstClientName);
+
+    const effect = calculateDisputeChoiceEffect(
+      choice,
+      dispute,
+      state.player.reputation,
+      clientRelation
+    );
+
+    const newLedgerEntries: LedgerEntry[] = [...state.ledger];
+    if (effect.goldChange !== 0) {
+      newLedgerEntries.push({
+        id: generateId(),
+        type: effect.goldChange >= 0 ? 'income' : 'expense',
+        description: `纠纷处理 - ${effect.description.split('，')[0]}`,
+        amount: Math.abs(effect.goldChange),
+        date: getCurrentDate(state.player.currentDay),
+        day: state.player.currentDay,
+        category: effect.goldChange >= 0 ? '赔偿收入' : '纠纷支出',
+        createdAt: Date.now(),
+      });
+    }
+
+    let updatedClientRelations = [...state.clientRelations];
+    dispute.items.forEach(item => {
+      updatedClientRelations = updateClientRelations(
+        updatedClientRelations,
+        item.clientName,
+        effect.clientRelationChange,
+        effect.success
+      );
+    });
+
+    const updatedCommissions = state.commissions.map(c => {
+      const hasDispute = dispute.items.some(item => item.commissionId === c.id);
+      if (hasDispute) {
+        return { ...c, disputeStatus: 'resolved' as const };
+      }
+      return c;
+    });
+
+    const newGold = state.player.gold + effect.goldChange;
+    const newReputation = Math.max(0, Math.min(1000, state.player.reputation + effect.reputationChange));
+    const repInfo = calculateReputationGrade(newReputation);
+
+    const resolution: DisputeResolution = {
+      disputeId: dispute.id,
+      choice,
+      effects: effect,
+      resolvedAt: Date.now(),
+    };
+
+    set({
+      player: {
+        ...state.player,
+        gold: newGold,
+        reputation: newReputation,
+        reputationGrade: repInfo.grade as ReputationGrade,
+        priceBonus: repInfo.priceBonus,
+      },
+      commissions: updatedCommissions,
+      clientRelations: updatedClientRelations,
+      disputeResolutions: [...state.disputeResolutions, resolution],
+      ledger: newLedgerEntries,
+      currentDispute: null,
+      showDispute: false,
+      showSettlement: true,
+    });
+
+    if (effect.goldChange !== 0) {
+      const lastEntry = newLedgerEntries[newLedgerEntries.length - 1];
+      api.ledger.post(lastEntry);
+    }
+    get().saveGame();
+  },
+
+  closeDispute: () => {
+    set({ showDispute: false, currentDispute: null, showSettlement: true });
   },
   
   upgradeWarehouse: () => {

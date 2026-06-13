@@ -81,6 +81,8 @@ export interface Commission {
   isAccepted: boolean;
   isShipped?: boolean;
   isCompleted?: boolean;
+  clientName?: string;
+  disputeStatus?: 'none' | 'pending' | 'resolved';
   createdAt?: number;
   acceptedAt?: number;
   acceptedGameHours?: number;
@@ -161,6 +163,8 @@ export interface SaveGame {
   warehouse: Warehouse;
   ledger: LedgerEntry[];
   currentWeatherId: string;
+  clientRelations: ClientRelation[];
+  disputeResolutions: DisputeResolution[];
   savedAt: number;
 }
 
@@ -181,3 +185,54 @@ export interface SettlementResult {
   reputationChange: number;
   events: string[];
 }
+
+export type DisputeReason = 'late' | 'damage' | 'both';
+export type DisputeChoice = 'pay' | 'mediate' | 'prove' | 'refuse';
+
+export interface DisputeItem {
+  commissionId: string;
+  goodsName: string;
+  quantity: number;
+  damaged: number;
+  isLate: boolean;
+  claimAmount: number;
+  reason: DisputeReason;
+  clientName: string;
+}
+
+export interface DisputeData {
+  id: string;
+  tripId: string;
+  items: DisputeItem[];
+  totalClaim: number;
+  createdAt: number;
+}
+
+export interface DisputeChoiceEffect {
+  choice: DisputeChoice;
+  goldChange: number;
+  reputationChange: number;
+  clientRelationChange: number;
+  description: string;
+  success: boolean;
+}
+
+export interface DisputeResolution {
+  disputeId: string;
+  choice: DisputeChoice;
+  effects: DisputeChoiceEffect;
+  resolvedAt: number;
+}
+
+export interface ClientRelation {
+  clientName: string;
+  relationScore: number;
+  disputesLost: number;
+  disputesWon: number;
+}
+
+export const CLIENT_NAMES = [
+  '张记商铺', '李氏商行', '王家货栈', '陈氏镖局', '刘记茶庄',
+  '赵家米铺', '孙家绸缎庄', '周家药铺', '吴家盐行', '郑家茶行',
+  '冯家布庄', '褚家客栈', '卫家粮行', '蒋家典当', '沈家银楼'
+];

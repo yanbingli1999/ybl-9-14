@@ -1,4 +1,4 @@
-import { Package, MapPin, Clock, Coins, AlertTriangle, Check } from 'lucide-react';
+import { Package, MapPin, Clock, Coins, AlertTriangle, Check, Users, AlertOctagon } from 'lucide-react';
 import type { Commission } from '../../../shared/types';
 import { useGameStore } from '../../store/useGameStore';
 
@@ -63,12 +63,32 @@ const CommissionCard = ({
                 {goods?.name || commission.goodsName}
               </h3>
               <p className="text-sm text-slate-500">x{commission.quantity}</p>
+              {commission.clientName && (
+                <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+                  <Users className="w-3 h-3" />
+                  {commission.clientName}
+                </p>
+              )}
             </div>
           </div>
           
-          <div className={`px-2 py-1 rounded text-xs font-medium ${getFragilityColor(commission.fragility)}`}>
-            <AlertTriangle className="w-3 h-3 inline mr-1" />
-            易碎度: {getFragilityLabel(commission.fragility)}
+          <div className="flex flex-col items-end gap-1">
+            <div className={`px-2 py-1 rounded text-xs font-medium ${getFragilityColor(commission.fragility)}`}>
+              <AlertTriangle className="w-3 h-3 inline mr-1" />
+              易碎度: {getFragilityLabel(commission.fragility)}
+            </div>
+            {commission.disputeStatus === 'pending' && (
+              <div className="px-2 py-1 rounded text-xs font-medium bg-rose-100 text-rose-600 flex items-center gap-1">
+                <AlertOctagon className="w-3 h-3" />
+                纠纷中
+              </div>
+            )}
+            {commission.disputeStatus === 'resolved' && (
+              <div className="px-2 py-1 rounded text-xs font-medium bg-slate-100 text-slate-500 flex items-center gap-1">
+                <Check className="w-3 h-3" />
+                纠纷已结
+              </div>
+            )}
           </div>
         </div>
         
